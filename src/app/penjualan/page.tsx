@@ -1,0 +1,381 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Loader2,
+  Minus,
+  Plus,
+  ShoppingBag,
+  ShoppingCart,
+  Trash2,
+  X,
+} from "lucide-react";
+import { AppShell } from "@/components/AppShell";
+import { useAuth } from "@/components/AuthProvider";
+import { KATEGORI_MENU } from "@/lib/constants";
+import { formatRupiah } from "@/lib/format";
+import { getSupabaseClient } from "@/lib/supabase";
+import type { KategoriMenu, MenuDenganResep } from "@/types/database";
+
+interface CartItem {
+  menu: MenuDenganResep;
+  jumlah: number;
+}
+
+export default function PenjualanPage() {
+  const { pengguna } = useAuth();
+  const [menus, setMenus] = useState<MenuDenganResep[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [selectedKategori, setSelectedKategori] = useState<"Semua" | KategoriMenu>("Semua");
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(
+    null
+  );
+
+  const fetchMenus = useCallback(async () => {
+    setLoading(true);
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("menu")
+      .select("*, resep(menu_id, bahan_id, jumlah, catatan_takaran, bahan(*))")
+      .eq("aktif", true)
+      .order("nama", { ascending: true });
+
+    if (error) {
+      setFeedback({ type: "error", text: "Gagal memuat daftar menu: " + error.message });
+    } else {
+      setMenus((data as MenuDenganResep[]) ?? []);
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    fetchMenus();
+  }, [fetchMenus]);
+
+  const addToCart = (menu: MenuDenganResep) => {
+    if (!menu.resep || menu.resep.length === 0) return;
+    setFeedback(null);
+    setCart((prev) => {
+      const existing = prev.find((item) => item.menu.id === menu.id);
+      if (existing) {
+        return prev.map((item) =>
+          item.menu.id === menu.id ? { ...item, jumlah: item.jumlah + 1 } : item
+        );
+      }
+      return [...prev, { menu, jumlah: 1 }];
+    });
+  };
+
+  const updateQty = (menuId: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((item) =>
+          item.menu.id === menuId ? { ...item, jumlah: item.jumlah + delta } : item
+        )
+        .filter((item) => item.jumlah > 0)
+    );
+  };
+
+  const removeFromCart = (menuId: string) => {
+    setCart((prev) => prev.filter((item) => item.menu.id !== menuId));
+  };
+
+  const totalPorsi = useMemo(() => cart.reduce((sum, item) => sum + item.jumlah, 0), [cart]);
+  const totalHarga = useMemo(
+    () => cart.reduce((sum, item) => sum + item.menu.harga * item.jumlah, 0),
+    [cart]
+  );
+
+  const groupedMenus = useMemo(() => {
+    const categories =
+      selectedKategori === "Semua" ? KATEGORI_MENU : [selectedKategori];
+    return categories
+      .map((kat) => ({
+        kategori: kat,
+        items: menus.filter((m) => m.kategori === kat),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [menus, selectedKategori]);
+
+  const handleSimpanPenjualan = async () => {
+    if (cart.length === 0 || !pengguna) return;
+    setSubmitting(true);
+    setFeedback(null);
+
+    const supabase = getSupabaseClient();
+    const payload = cart.map((item) => ({
+      menu_id: item.menu.id,
+      jumlah: item.jumlah,
+      dibuat_oleh: pengguna.id,
+    }));
+
+    const { error } = await supabase.from("penjualan").insert(payload);
+
+    if (error) {
+      setFeedback({
+        type: "error",
+        text: "Gagal menyimpan penjualan: " + error.message,
+      });
+    } else {
+      setFeedback({
+        type: "success",
+        text: `Penjualan ${totalPorsi} porsi (${formatRupiah(totalHarga)}) berhasil disimpan & stok bahan otomatis terpotong.`,
+      });
+      setCart([]);
+      setMobileCartOpen(false);
+    }
+    setSubmitting(false);
+  };
+
+  const cartContent = (
+    <div className="flex flex-col h-full">
+      <div className="flex items-center justify-between pb-3 border-b border-stone-200">
+        <div className="flex items-center gap-2">
+          <ShoppingCart className="w-5 h-5 text-cafe-700" />
+          <h3 className="font-bold text-stone-900">Keranjang Pesanan</h3>
+        </div>
+        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-cafe-100 text-cafe-800">
+          {totalPorsi} item
+        </span>
+      </div>
+
+      {cart.length === 0 ? (
+        <div className="flex-1 flex flex-col items-center justify-center py-10 text-center text-stone-400">
+          <ShoppingBag className="w-10 h-10 mb-2 opacity-50" />
+          <p className="text-sm font-medium text-stone-500">Keranjang masih kosong</p>
+          <p className="text-xs mt-1">Ketuk menu di sebelah kiri untuk menambahkan pesanan</p>
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-auto divide-y divide-stone-100 my-2">
+          {cart.map(({ menu, jumlah }) => (
+            <div key={menu.id} className="py-3 flex items-center justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-stone-900 truncate">{menu.nama}</p>
+                <p className="text-xs text-stone-500">
+                  {formatRupiah(menu.harga)} × {jumlah} ={" "}
+                  <span className="font-semibold text-stone-700">
+                    {formatRupiah(menu.harga * jumlah)}
+                  </span>
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => updateQty(menu.id, -1)}
+                  className="w-7 h-7 rounded-lg border border-stone-200 flex items-center justify-center hover:bg-stone-100 text-stone-700"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <span className="w-6 text-center text-sm font-bold">{jumlah}</span>
+                <button
+                  type="button"
+                  onClick={() => updateQty(menu.id, 1)}
+                  className="w-7 h-7 rounded-lg border border-stone-200 flex items-center justify-center hover:bg-stone-100 text-stone-700"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeFromCart(menu.id)}
+                  className="w-7 h-7 rounded-lg text-rose-500 hover:bg-rose-50 flex items-center justify-center ml-0.5"
+                  title="Hapus"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="pt-3 border-t border-stone-200 space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="text-sm text-stone-600">Total Pembayaran</span>
+          <span className="text-lg font-bold text-stone-900">{formatRupiah(totalHarga)}</span>
+        </div>
+        <button
+          type="button"
+          disabled={cart.length === 0 || submitting}
+          onClick={handleSimpanPenjualan}
+          className="w-full py-3 rounded-xl bg-cafe-700 hover:bg-cafe-800 disabled:opacity-50 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors shadow-sm"
+        >
+          {submitting ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span>Menyimpan...</span>
+            </>
+          ) : (
+            <span>Simpan Penjualan</span>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <AppShell title="Kasir (Penjualan)">
+      {feedback && (
+        <div
+          className={`mb-4 p-3.5 rounded-2xl border text-sm flex items-start gap-2.5 ${feedback.type === "success"
+              ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+              : "bg-rose-50 border-rose-200 text-rose-900"
+            }`}
+        >
+          {feedback.type === "success" ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+          )}
+          <span className="flex-1">{feedback.text}</span>
+          <button onClick={() => setFeedback(null)} className="text-current opacity-60 hover:opacity-100">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Menu Selection */}
+        <div className="lg:col-span-8 space-y-5">
+          {/* Category Filter */}
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+            {(["Semua", ...KATEGORI_MENU] as const).map((kat) => {
+              const active = selectedKategori === kat;
+              return (
+                <button
+                  key={kat}
+                  type="button"
+                  onClick={() => setSelectedKategori(kat)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors ${active
+                      ? "bg-cafe-800 text-white shadow-sm"
+                      : "bg-white text-stone-700 border border-stone-200 hover:bg-stone-50"
+                    }`}
+                >
+                  {kat}
+                </button>
+              );
+            })}
+          </div>
+
+          {loading ? (
+            <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center text-stone-500">
+              <Loader2 className="w-6 h-6 animate-spin mx-auto mb-2 text-cafe-600" />
+              <p className="text-sm">Memuat daftar menu...</p>
+            </div>
+          ) : groupedMenus.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-stone-200 p-10 text-center text-stone-500">
+              <p className="text-sm font-medium">Belum ada menu aktif pada kategori ini.</p>
+            </div>
+          ) : (
+            <div className="space-y-6">
+              {groupedMenus.map((group) => (
+                <section key={group.kategori}>
+                  <h3 className="text-sm font-bold text-stone-700 uppercase tracking-wider mb-3">
+                    {group.kategori}
+                  </h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {group.items.map((menu) => {
+                      const hasResep = Boolean(menu.resep && menu.resep.length > 0);
+                      const inCart = cart.find((c) => c.menu.id === menu.id)?.jumlah ?? 0;
+                      return (
+                        <button
+                          key={menu.id}
+                          type="button"
+                          disabled={!hasResep}
+                          onClick={() => addToCart(menu)}
+                          className={`text-left p-3.5 rounded-2xl border transition-all relative flex flex-col justify-between min-h-[112px] ${!hasResep
+                              ? "bg-stone-100 border-stone-200 opacity-70 cursor-not-allowed"
+                              : inCart > 0
+                                ? "bg-cafe-50 border-cafe-500 ring-2 ring-cafe-200 shadow-sm"
+                                : "bg-white border-stone-200 hover:border-cafe-400 hover:shadow-sm active:scale-[0.98]"
+                            }`}
+                        >
+                          <div>
+                            <div className="flex items-start justify-between gap-1">
+                              <p className="font-semibold text-sm text-stone-900 leading-snug">
+                                {menu.nama}
+                              </p>
+                              {inCart > 0 && (
+                                <span className="shrink-0 w-6 h-6 rounded-full bg-cafe-700 text-white text-xs font-bold flex items-center justify-center">
+                                  {inCart}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="mt-3">
+                            {hasResep ? (
+                              <p className="text-sm font-bold text-cafe-800">
+                                {formatRupiah(menu.harga)}
+                              </p>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-lg bg-amber-100 text-amber-800">
+                                <AlertTriangle className="w-3 h-3" />
+                                Belum ada resep
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Cart Sidebar */}
+        <div className="hidden lg:block lg:col-span-4 sticky top-20 bg-white rounded-2xl border border-stone-200 p-4 shadow-sm max-h-[calc(100vh-7rem)]">
+          {cartContent}
+        </div>
+      </div>
+
+      {/* Mobile Sticky Cart Bar */}
+      {cart.length > 0 && (
+        <div className="lg:hidden fixed bottom-[4.5rem] inset-x-3 z-20">
+          <button
+            type="button"
+            onClick={() => setMobileCartOpen(true)}
+            className="w-full bg-cafe-900 text-white rounded-2xl px-4 py-3 shadow-lg flex items-center justify-between"
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-cafe-700 flex items-center justify-center font-bold text-sm">
+                {totalPorsi}
+              </div>
+              <div className="text-left">
+                <p className="text-xs text-cafe-200">Keranjang Pesanan</p>
+                <p className="text-sm font-bold">{formatRupiah(totalHarga)}</p>
+              </div>
+            </div>
+            <span className="text-xs font-semibold bg-cafe-600 px-3 py-1.5 rounded-xl">
+              Lihat &amp; Bayar
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Mobile Cart Drawer */}
+      {mobileCartOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 bg-black/50 flex items-end">
+          <div className="w-full bg-white rounded-t-3xl p-5 max-h-[82vh] flex flex-col">
+            <div className="flex justify-end mb-2">
+              <button
+                type="button"
+                onClick={() => setMobileCartOpen(false)}
+                className="p-1.5 rounded-full bg-stone-100 text-stone-600"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            {cartContent}
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}

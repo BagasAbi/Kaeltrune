@@ -1,0 +1,18 @@
+{
+  "name": "CafeOps Monitor",
+  "short_name": "CafeOps",
+  "description": "Aplikasi monitoring operasional, inventaris, dan POS cafe",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fdf8f3",
+  "theme_color": "#6b3525",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

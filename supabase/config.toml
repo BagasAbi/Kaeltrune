@@ -1,0 +1,7 @@
+project_id = "cafe-ops-monitor"
+
+[functions.telegram-webhook]
+verify_jwt = false
+
+[functions.kirim-notifikasi]
+verify_jwt = false
