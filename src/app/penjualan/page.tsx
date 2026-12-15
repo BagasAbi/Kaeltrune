@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
+  Bell,
   CheckCircle2,
   Loader2,
   Minus,
@@ -24,6 +25,24 @@ interface CartItem {
   jumlah: number;
 }
 
+interface PesananMejaItem {
+  menu_id: string;
+  nama: string;
+  harga: number;
+  jumlah: number;
+}
+
+interface PesananMeja {
+  id: string;
+  nomor_meja: string;
+  nama_pemesan: string | null;
+  catatan: string | null;
+  status: string;
+  total_harga: number;
+  items: PesananMejaItem[];
+  created_at: string;
+}
+
 export default function PenjualanPage() {
   const { pengguna } = useAuth();
   const [menus, setMenus] = useState<MenuDenganResep[]>([]);
@@ -35,6 +54,9 @@ export default function PenjualanPage() {
   const [feedback, setFeedback] = useState<{ type: "success" | "error"; text: string } | null>(
     null
   );
+  const [activeTab, setActiveTab] = useState<"pos" | "pesanan_meja">("pos");
+  const [pesananMejaList, setPesananMejaList] = useState<PesananMeja[]>([]);
+  const [processingPesananId, setProcessingPesananId] = useState<string | null>(null);
 
   const fetchMenus = useCallback(async () => {
     setLoading(true);
@@ -56,6 +78,95 @@ export default function PenjualanPage() {
   useEffect(() => {
     fetchMenus();
   }, [fetchMenus]);
+
+  const fetchPesananMeja = useCallback(async () => {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from("pesanan_meja")
+      .select("*")
+      .eq("status", "menunggu")
+      .order("created_at", { ascending: true });
+
+    if (!error && data) {
+      setPesananMejaList(data as PesananMeja[]);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchPesananMeja();
+
+    const supabase = getSupabaseClient();
+    const channel = supabase
+      .channel("pesanan_meja_realtime")
+      .on(
+        "postgres_changes",
+        {
+          event: "INSERT",
+          schema: "public",
+          table: "pesanan_meja",
+          filter: "status=eq.menunggu",
+        },
+        (payload) => {
+          const newOrder = payload.new as PesananMeja;
+          setPesananMejaList((prev) => {
+            if (prev.some((p) => p.id === newOrder.id)) return prev;
+            return [...prev, newOrder];
+          });
+        }
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [fetchPesananMeja]);
+
+  const handleKonfirmasiPesanan = async (id: string) => {
+    setProcessingPesananId(id);
+    setFeedback(null);
+    const supabase = getSupabaseClient();
+    const { error } = await supabase.rpc("konfirmasi_pesanan_meja", {
+      p_pesanan_id: id,
+    });
+
+    if (error) {
+      setFeedback({
+        type: "error",
+        text: "Gagal mengonfirmasi pesanan meja: " + error.message,
+      });
+    } else {
+      setPesananMejaList((prev) => prev.filter((p) => p.id !== id));
+      setFeedback({
+        type: "success",
+        text: "Pesanan meja diterima dan stok berhasil dipotong.",
+      });
+    }
+    setProcessingPesananId(null);
+  };
+
+  const handleTolakPesanan = async (id: string) => {
+    setProcessingPesananId(id);
+    setFeedback(null);
+    const supabase = getSupabaseClient();
+    const { error } = await supabase
+      .from("pesanan_meja")
+      .update({ status: "dibatalkan" })
+      .eq("id", id);
+
+    if (error) {
+      setFeedback({
+        type: "error",
+        text: "Gagal membatalkan pesanan meja: " + error.message,
+      });
+    } else {
+      setPesananMejaList((prev) => prev.filter((p) => p.id !== id));
+      setFeedback({
+        type: "success",
+        text: "Pesanan meja dibatalkan tanpa memotong stok.",
+      });
+    }
+    setProcessingPesananId(null);
+  };
 
   const addToCart = (menu: MenuDenganResep) => {
     if (!menu.resep || menu.resep.length === 0) return;
@@ -238,6 +349,120 @@ export default function PenjualanPage() {
         </div>
       )}
 
+      {/* Tab Switcher: Kasir (POS) vs Pesanan Meja */}
+      <div className="mb-5 flex items-center gap-2 border-b border-stone-200 pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab("pos")}
+          className={`px-4 py-2 rounded-xl text-sm font-semibold transition-colors ${
+            activeTab === "pos"
+              ? "bg-cafe-800 text-white shadow-sm"
+              : "bg-white text-stone-700 border border-stone-200 hover:bg-stone-50"
+          }`}
+        >
+          Kasir (POS)
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("pesanan_meja")}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-colors ${
+            activeTab === "pesanan_meja"
+              ? "bg-cafe-800 text-white shadow-sm"
+              : "bg-white text-stone-700 border border-stone-200 hover:bg-stone-50"
+          }`}
+        >
+          <Bell className="w-4 h-4" />
+          <span>Pesanan Meja</span>
+          {pesananMejaList.length > 0 && (
+            <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-rose-600 text-white text-xs font-bold">
+              {pesananMejaList.length}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {activeTab === "pesanan_meja" ? (
+        <div className="space-y-4">
+          {pesananMejaList.length === 0 ? (
+            <div className="rounded-2xl border border-stone-200 bg-white p-10 text-center text-sm text-stone-500">
+              Belum ada pesanan meja yang menunggu konfirmasi.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {pesananMejaList.map((pesanan) => {
+                const isProcessing = processingPesananId === pesanan.id;
+                return (
+                  <div
+                    key={pesanan.id}
+                    className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm flex flex-col justify-between gap-4"
+                  >
+                    <div>
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <span className="inline-block rounded-lg bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800">
+                            Meja {pesanan.nomor_meja}
+                          </span>
+                          {pesanan.nama_pemesan && (
+                            <p className="mt-1.5 text-sm font-semibold text-stone-900">
+                              {pesanan.nama_pemesan}
+                            </p>
+                          )}
+                        </div>
+                        <span className="text-base font-bold text-stone-900">
+                          {formatRupiah(pesanan.total_harga)}
+                        </span>
+                      </div>
+
+                      <div className="mt-3 space-y-1.5 border-t border-stone-100 pt-3">
+                        {(pesanan.items ?? []).map((item, idx) => (
+                          <div
+                            key={`${pesanan.id}-${idx}`}
+                            className="flex items-center justify-between text-xs text-stone-700"
+                          >
+                            <span>
+                              {item.jumlah}× {item.nama}
+                            </span>
+                            <span className="font-medium">
+                              {formatRupiah(item.harga * item.jumlah)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      {pesanan.catatan && (
+                        <p className="mt-3 rounded-xl bg-stone-50 px-3 py-2 text-xs text-stone-600">
+                          Catatan: {pesanan.catatan}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-2 border-t border-stone-100">
+                      <button
+                        type="button"
+                        disabled={isProcessing}
+                        onClick={() => handleKonfirmasiPesanan(pesanan.id)}
+                        className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        {isProcessing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                        <span>Terima & Potong Stok</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isProcessing}
+                        onClick={() => handleTolakPesanan(pesanan.id)}
+                        className="py-2.5 px-3 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 text-xs font-semibold transition-colors"
+                      >
+                        Tolak / Batal
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+      <>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Menu Selection */}
         <div className="lg:col-span-8 space-y-5">
@@ -375,6 +600,8 @@ export default function PenjualanPage() {
             {cartContent}
           </div>
         </div>
+      )}
+      </>
       )}
     </AppShell>
   );

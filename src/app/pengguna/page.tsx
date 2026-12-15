@@ -1,14 +1,18 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import QRCode from "qrcode";
 import {
   AlertTriangle,
   Bot,
   CheckCircle2,
+  Download,
   Edit3,
   Info,
   Loader2,
   Plus,
+  Printer,
+  QrCode,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
@@ -32,6 +36,40 @@ export default function PenggunaPage() {
   const [telegramId, setTelegramId] = useState("");
   const [aktif, setAktif] = useState(true);
   const [saving, setSaving] = useState(false);
+
+  // QR Code Meja Generator State
+  const [jumlahMeja, setJumlahMeja] = useState(15);
+  const [baseUrl, setBaseUrl] = useState("");
+  const [qrList, setQrList] = useState<{ nomor: string; url: string; dataUrl: string }[]>([]);
+  const [generatingQr, setGeneratingQr] = useState(false);
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      setBaseUrl(window.location.origin);
+    }
+  }, []);
+
+  const handleGenerateQr = async () => {
+    const count = Math.max(1, Math.min(100, Number(jumlahMeja) || 1));
+    const cleanBase = (baseUrl || window.location.origin).replace(/\/+$/, "");
+    setGeneratingQr(true);
+    try {
+      const results: { nomor: string; url: string; dataUrl: string }[] = [];
+      for (let i = 1; i <= count; i++) {
+        const nomor = String(i).padStart(2, "0");
+        const url = `${cleanBase}/order?meja=${nomor}`;
+        const dataUrl = await QRCode.toDataURL(url, {
+          width: 320,
+          margin: 2,
+          color: { dark: "#1c1917", light: "#ffffff" },
+        });
+        results.push({ nomor, url, dataUrl });
+      }
+      setQrList(results);
+    } finally {
+      setGeneratingQr(false);
+    }
+  };
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -218,6 +256,99 @@ export default function PenggunaPage() {
           ))}
         </div>
       )}
+
+      {/* Generator QR Code Meja */}
+      <div className="mt-8 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
+              <QrCode className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-stone-900">Generator QR Code Meja</h2>
+              <p className="text-xs text-stone-500">
+                Buat QR Code untuk pemesanan mandiri pelanggan di setiap meja
+              </p>
+            </div>
+          </div>
+
+          {qrList.length > 0 && (
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-semibold text-stone-700 hover:bg-stone-100"
+            >
+              <Printer className="h-4 w-4" />
+              <span>Cetak Semua QR</span>
+            </button>
+          )}
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs font-medium text-stone-600">
+              Jumlah Meja (1–100)
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={100}
+              value={jumlahMeja}
+              onChange={(e) => setJumlahMeja(Number(e.target.value))}
+              className="w-full rounded-xl border border-stone-300 px-3.5 py-2 text-sm"
+            />
+          </div>
+          <div className="sm:col-span-2">
+            <label className="mb-1 block text-xs font-medium text-stone-600">
+              Domain Aplikasi (Vercel / Lokal)
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="url"
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                placeholder="https://cafe-ops.vercel.app"
+                className="flex-1 rounded-xl border border-stone-300 px-3.5 py-2 text-sm"
+              />
+              <button
+                type="button"
+                disabled={generatingQr}
+                onClick={handleGenerateQr}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-cafe-700 px-4 py-2 text-sm font-semibold text-white hover:bg-cafe-800 disabled:opacity-50"
+              >
+                {generatingQr && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>Buat QR</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {qrList.length > 0 && (
+          <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-5">
+            {qrList.map((qr) => (
+              <div
+                key={qr.nomor}
+                className="flex flex-col items-center rounded-2xl border border-stone-200 bg-stone-50 p-3 text-center"
+              >
+                <span className="text-xs font-bold text-stone-900">Meja {qr.nomor}</span>
+                <img
+                  src={qr.dataUrl}
+                  alt={`QR Meja ${qr.nomor}`}
+                  className="mt-2 h-32 w-32 rounded-lg bg-white p-1"
+                />
+                <a
+                  href={qr.dataUrl}
+                  download={`qr-meja-${qr.nomor}.png`}
+                  className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-amber-700 hover:underline print:hidden"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Unduh PNG</span>
+                </a>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {modalOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4">
