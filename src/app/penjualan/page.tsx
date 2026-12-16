@@ -98,8 +98,7 @@ export default function PenjualanPage() {
     const { data, error } = await supabase
       .from("pesanan_meja")
       .select("*")
-      .eq("status", "menunggu")
-      .order("created_at", { ascending: true });
+      .eq("status", "menunggu");
 
     if (error) {
       setFeedback({
