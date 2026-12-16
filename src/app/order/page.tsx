@@ -50,6 +50,7 @@ function OrderContent() {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [cartExpanded, setCartExpanded] = useState(false);
   const [namaPemesan, setNamaPemesan] = useState("");
+  const [noTelepon, setNoTelepon] = useState("");
   const [catatan, setCatatan] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -130,10 +131,17 @@ function OrderContent() {
     );
   };
 
+  const isCustomerInfoValid =
+    namaPemesan.trim().length > 0 && noTelepon.replace(/\D/g, "").length >= 8;
+
   const handleSubmitOrder = async () => {
     const meja = nomorMeja.trim();
     if (!meja) {
       setSubmitError("Silakan pilih atau masukkan nomor meja terlebih dahulu.");
+      return;
+    }
+    if (!isCustomerInfoValid) {
+      setSubmitError("Nama pelanggan dan nomor WhatsApp (minimal 8 digit) wajib diisi.");
       return;
     }
     if (cart.length === 0) {
@@ -148,7 +156,8 @@ function OrderContent() {
       const supabase = getSupabaseClient();
       const payload = {
         nomor_meja: meja,
-        nama_pemesan: namaPemesan.trim() || null,
+        nama_pemesan: namaPemesan.trim(),
+        no_telepon: noTelepon.trim(),
         catatan: catatan.trim() || null,
         status: "menunggu",
         total_harga: totalHarga,
@@ -172,6 +181,7 @@ function OrderContent() {
       setOrderSuccessMeja(meja);
       setCart([]);
       setNamaPemesan("");
+      setNoTelepon("");
       setCatatan("");
       setCartExpanded(false);
     } catch (err) {
@@ -442,24 +452,37 @@ function OrderContent() {
                   ))}
                 </div>
 
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <input
-                    type="text"
-                    placeholder="Nama pemesan (opsional)"
-                    value={namaPemesan}
-                    onChange={(e) => setNamaPemesan(e.target.value)}
-                    className="w-full rounded-xl border border-stone-200 px-3 py-2 text-xs focus:border-amber-500 focus:outline-none"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Catatan pesanan (opsional)"
-                    value={catatan}
-                    onChange={(e) => setCatatan(e.target.value)}
-                    className="w-full rounded-xl border border-stone-200 px-3 py-2 text-xs focus:border-amber-500 focus:outline-none"
-                  />
-                </div>
+                <input
+                  type="text"
+                  placeholder="Catatan pesanan (opsional)"
+                  value={catatan}
+                  onChange={(e) => setCatatan(e.target.value)}
+                  className="w-full rounded-xl border border-stone-200 px-3 py-2 text-xs focus:border-amber-500 focus:outline-none"
+                />
               </div>
             )}
+
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <input
+                type="text"
+                required
+                placeholder="Contoh: Budi"
+                aria-label="Nama Pelanggan"
+                value={namaPemesan}
+                onChange={(e) => setNamaPemesan(e.target.value)}
+                className="w-full rounded-xl border border-stone-200 px-3 py-2 text-xs focus:border-amber-500 focus:outline-none"
+              />
+              <input
+                type="tel"
+                required
+                minLength={8}
+                placeholder="Contoh: 08123456789"
+                aria-label="Nomor WhatsApp / Telepon"
+                value={noTelepon}
+                onChange={(e) => setNoTelepon(e.target.value)}
+                className="w-full rounded-xl border border-stone-200 px-3 py-2 text-xs focus:border-amber-500 focus:outline-none"
+              />
+            </div>
 
             {submitError && (
               <p className="mt-2 text-xs font-medium text-red-600">{submitError}</p>
@@ -468,8 +491,8 @@ function OrderContent() {
             <button
               type="button"
               onClick={handleSubmitOrder}
-              disabled={submitting}
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-amber-700 disabled:opacity-50"
+              disabled={submitting || !isCustomerInfoValid}
+              className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-amber-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
               <span>Kirim Pesanan</span>

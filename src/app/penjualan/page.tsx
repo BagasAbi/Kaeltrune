@@ -36,11 +36,18 @@ interface PesananMeja {
   id: string;
   nomor_meja: string;
   nama_pemesan: string | null;
+  no_telepon: string | null;
   catatan: string | null;
   status: string;
   total_harga: number;
   items: PesananMejaItem[];
   created_at: string;
+}
+
+function formatWaUrl(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  const normalized = digits.startsWith("0") ? `62${digits.slice(1)}` : digits;
+  return `https://wa.me/${normalized}`;
 }
 
 export default function PenjualanPage() {
@@ -406,6 +413,21 @@ export default function PenjualanPage() {
                             <p className="mt-1.5 text-sm font-semibold text-stone-900">
                               {pesanan.nama_pemesan}
                             </p>
+                          )}
+                          {pesanan.no_telepon && (
+                            <div className="mt-1 flex flex-wrap items-center gap-2">
+                              <span className="text-xs text-stone-600">
+                                {pesanan.no_telepon}
+                              </span>
+                              <a
+                                href={formatWaUrl(pesanan.no_telepon)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center rounded-lg bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-100"
+                              >
+                                Hubungi WA
+                              </a>
+                            </div>
                           )}
                         </div>
                         <span className="text-base font-bold text-stone-900">
