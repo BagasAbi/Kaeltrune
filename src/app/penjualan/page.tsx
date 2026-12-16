@@ -101,7 +101,12 @@ export default function PenjualanPage() {
       .eq("status", "menunggu")
       .order("created_at", { ascending: true });
 
-    if (!error && data) {
+    if (error) {
+      setFeedback({
+        type: "error",
+        text: "Gagal memuat pesanan meja: " + error.message,
+      });
+    } else if (data) {
       setPesananMejaList(data as PesananMeja[]);
     }
   }, []);
