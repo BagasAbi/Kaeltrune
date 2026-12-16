@@ -4,6 +4,7 @@ import React, { useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
+  BarChart3,
   Coffee,
   LayoutDashboard,
   ShoppingBag,
@@ -67,6 +68,13 @@ const NAV_ITEMS: NavItem[] = [
     label: "Pengguna",
     shortLabel: "Akun",
     icon: Users,
+    roles: ["owner"],
+  },
+  {
+    href: "/laporan",
+    label: "Laporan",
+    shortLabel: "Laporan",
+    icon: BarChart3,
     roles: ["owner"],
   },
 ];

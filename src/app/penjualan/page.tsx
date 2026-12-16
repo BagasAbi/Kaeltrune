@@ -15,6 +15,12 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/components/AuthProvider";
+import {
+  formatTanggalWib,
+  generateKodeStruk,
+  StrukThermalModal,
+  type StrukData,
+} from "@/components/StrukThermalModal";
 import { KATEGORI_MENU } from "@/lib/constants";
 import { formatRupiah } from "@/lib/format";
 import { getSupabaseClient } from "@/lib/supabase";
@@ -64,6 +70,7 @@ export default function PenjualanPage() {
   const [activeTab, setActiveTab] = useState<"pos" | "pesanan_meja">("pos");
   const [pesananMejaList, setPesananMejaList] = useState<PesananMeja[]>([]);
   const [processingPesananId, setProcessingPesananId] = useState<string | null>(null);
+  const [strukPreview, setStrukPreview] = useState<StrukData | null>(null);
 
   const fetchMenus = useCallback(async () => {
     setLoading(true);
@@ -129,6 +136,7 @@ export default function PenjualanPage() {
   }, [fetchPesananMeja]);
 
   const handleKonfirmasiPesanan = async (id: string) => {
+    const pesanan = pesananMejaList.find((p) => p.id === id);
     setProcessingPesananId(id);
     setFeedback(null);
     const supabase = getSupabaseClient();
@@ -147,6 +155,22 @@ export default function PenjualanPage() {
         type: "success",
         text: "Pesanan meja diterima dan stok berhasil dipotong.",
       });
+      if (pesanan) {
+        setStrukPreview({
+          kode_struk: generateKodeStruk(),
+          tanggal_wib: formatTanggalWib(),
+          nama_kasir: pengguna?.nama ?? "Kasir",
+          nomor_meja: pesanan.nomor_meja,
+          nama_pemesan: pesanan.nama_pemesan,
+          no_telepon: pesanan.no_telepon,
+          items: (pesanan.items ?? []).map((i) => ({
+            nama: i.nama,
+            jumlah: i.jumlah,
+            harga: i.harga,
+          })),
+          total_bayar: pesanan.total_harga,
+        });
+      }
     }
     setProcessingPesananId(null);
   };
@@ -225,11 +249,13 @@ export default function PenjualanPage() {
     setSubmitting(true);
     setFeedback(null);
 
+    const kodeStruk = generateKodeStruk();
     const supabase = getSupabaseClient();
     const payload = cart.map((item) => ({
       menu_id: item.menu.id,
       jumlah: item.jumlah,
       dibuat_oleh: pengguna.id,
+      kode_struk: kodeStruk,
     }));
 
     const { error } = await supabase.from("penjualan").insert(payload);
@@ -243,6 +269,17 @@ export default function PenjualanPage() {
       setFeedback({
         type: "success",
         text: `Penjualan ${totalPorsi} porsi (${formatRupiah(totalHarga)}) berhasil disimpan & stok bahan otomatis terpotong.`,
+      });
+      setStrukPreview({
+        kode_struk: kodeStruk,
+        tanggal_wib: formatTanggalWib(),
+        nama_kasir: pengguna.nama,
+        items: cart.map((c) => ({
+          nama: c.menu.nama,
+          jumlah: c.jumlah,
+          harga: c.menu.harga,
+        })),
+        total_bayar: totalHarga,
       });
       setCart([]);
       setMobileCartOpen(false);
@@ -624,6 +661,12 @@ export default function PenjualanPage() {
         </div>
       )}
       </>
+      )}
+      {strukPreview && (
+        <StrukThermalModal
+          struk={strukPreview}
+          onClose={() => setStrukPreview(null)}
+        />
       )}
     </AppShell>
   );
